@@ -63,17 +63,23 @@ def test_constellation_geometry():
 def test_roemer_delay_matches_astropy():
     """Geocentre-to-barycentre delay against astropy's barycentric light travel time."""
     import astropy.units as u
-    from astropy.coordinates import BarycentricMeanEcliptic, CartesianRepresentation, EarthLocation, SkyCoord
+    from astropy.coordinates import ICRS, CartesianRepresentation, EarthLocation, SkyCoord
     from astropy.time import Time
 
+    from gwresponse.sky import EQUATORIAL_TO_ECLIPTIC
+
     det = _detector("A")
-    n = np.asarray(source_direction(1.0, 0.3, det.sky_rotation()))
-    sky = SkyCoord(CartesianRepresentation(*n), frame=BarycentricMeanEcliptic(equinox="J2000"))
     geocentre = EarthLocation.from_geocentric(0, 0, 0, unit="m")
-    for t_c, tolerance in ((0.0, 1e-5), (3600.0, 1e-5), (86400.0, 1e-4)):
-        expected = Time(GPS + t_c, format="gps").light_travel_time(sky, kind="barycentric", location=geocentre)
-        # light_travel_time is t_SSB - t_geocentre for a wave arriving from the source
-        np.testing.assert_allclose(float(det.ssb_delay(-jnp.asarray(n), t_c)), expected.to_value(u.s), atol=tolerance)
+    rng = np.random.default_rng(3)
+    for ra, dec in zip(rng.uniform(0, 2 * np.pi, 6), np.arcsin(rng.uniform(-1, 1, 6))):
+        n = np.asarray(source_direction(ra, dec, det.sky_rotation()))
+        # The ecliptic frame and the Earth ephemeris are both rotated from ICRS by the J2000 obliquity
+        sky = SkyCoord(CartesianRepresentation(*(np.asarray(EQUATORIAL_TO_ECLIPTIC).T @ n)), frame=ICRS())
+        # Second-order expansion about the trigger time: the jerk term is ~0.5 ms at 1 day
+        for t_c, tolerance in ((0.0, 1e-5), (3600.0, 1e-5), (86400.0, 1e-3)):
+            expected = Time(GPS + t_c, format="gps").light_travel_time(sky, kind="barycentric", location=geocentre)
+            # light_travel_time is t_SSB - t_geocentre for a wave arriving from the source
+            np.testing.assert_allclose(float(det.ssb_delay(-jnp.asarray(n), t_c)), expected.to_value(u.s), atol=tolerance)
 
 
 def test_sky_frame_matches_jims_equinox_of_date():
@@ -92,10 +98,33 @@ def test_sky_frame_matches_jims_equinox_of_date():
         assert np.arccos(np.clip(ours @ np.asarray(source_direction(ra, dec)), -1, 1)) > 2e-3  # precession since J2000
 
 
-def test_get_lisa_warns_without_trigger_time():
+def test_get_lisa_orbit_arguments():
     import pytest
 
     from gwresponse import get_LISA
+    from gwresponse.orbits import earth_position_velocity
 
     with pytest.warns(UserWarning, match="trigger_time"):
         get_LISA("A")
+    for kwargs in ({"orbit_t0": 0.0}, {"orbit_kappa": 1.0}):
+        with pytest.raises(ValueError, match="orbit_kappa|orbit_t0"):
+            get_LISA("A", trigger_time=GPS, **kwargs)
+    # With a trigger time, the guiding centre trails the Earth by 20 degrees
+    det = get_LISA("A", trigger_time=GPS)[0]
+    _, centre = spacecraft_positions(jnp.array([GPS]), det.arm_length, det.orbit_kappa, det.orbit_lambda, det.orbit_t0)
+    earth, _ = earth_position_velocity(GPS)
+    angle = np.arctan2(earth[1], earth[0]) - np.arctan2(centre[0, 1], centre[0, 0])
+    np.testing.assert_allclose(np.mod(angle, 2 * np.pi), np.deg2rad(20.0), atol=1e-9)
+
+
+def test_coordinate_helpers_use_the_detector_frame():
+    from gwresponse import ecliptic_polarization, ecliptic_to_equatorial, equatorial_to_ecliptic
+
+    for ra, dec in ((1.0, 0.3), (4.0, -1.1)):
+        lam, beta = equatorial_to_ecliptic(ra, dec, GPS)
+        n = np.asarray(source_direction(ra, dec, sky_rotation(GPS)))
+        np.testing.assert_allclose([np.cos(beta) * np.cos(lam), np.cos(beta) * np.sin(lam), np.sin(beta)], n, atol=1e-13)
+        np.testing.assert_allclose(ecliptic_to_equatorial(lam, beta, GPS), (ra, dec), atol=1e-12)
+        # psi -> psi + pi/2 flips e+; the ecliptic angle follows
+        psi_ecl = float(ecliptic_polarization(ra, dec, 0.3, GPS))
+        np.testing.assert_allclose(float(ecliptic_polarization(ra, dec, 0.3 + np.pi / 2, GPS)), np.mod(psi_ecl + np.pi / 2, np.pi), atol=1e-12)

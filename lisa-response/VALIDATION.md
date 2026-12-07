@@ -4,7 +4,7 @@
 
 | Component | Adapted from | Reference implementation (pip) |
 |---|---|---|
-| TDI response | Marsat, Baker & Dal Canton 2021 (arXiv:2003.00357), as implemented in BBHx | `bbhx` 1.2 (CPU wheels available) |
+| TDI response | Marsat, Baker & Dal Canton 2021 (arXiv:2003.00357), as implemented in lisabeta and BBHx | `lisabeta` 1.2, `bbhx` 1.2 (CPU wheels available) |
 | Orbits | arXiv:2003.00357 eqs. 35–36 | `lisaorbits` 3.x, `lisatools.detector.EqualArmlengthOrbits` |
 | Instrument noise | SciRD, LDC, Robson et al. 2019 | `lisaanalysistools` (`lisatools.sensitivity`) |
 | Waveform and t(f) | ripple IMRPhenomD | `lalsimulation` (`IMRPhenomD`), ripple's own tests |
@@ -13,6 +13,22 @@
 The reference packages go in an optional extra (`pip install -e ".[reference]"`). Each test calls `pytest.importorskip`, so the default suite still runs without them. `tests/test_reference_packages.py` already holds test N1.
 
 Tolerances below are the targets for passing. Use mismatch 1 − ⟨a|b⟩/√(⟨a|a⟩⟨b|b⟩) with the A-channel PSD, over the band analysed.
+
+## Done: lisabeta (`tests/test_lisabeta.py`)
+
+lisabeta is the authors' C implementation of arXiv:2003.00357. The tests drive it with gwresponse's exact geometry (orbit phase and reference time, sky direction, polarization, evaluation times t(f)) and compare outputs.
+
+| Test | Result |
+|---|---|
+| A, E, T transfer for h₊ (Jim's ψ mapped with `ecliptic_polarization`), 4 random skies, 1e-4–5e-2 Hz | agree to < 1e-11 of the peak (observed ~1e-13) |
+| Same for h× | < 1e-11 |
+| t(f) vs lisabeta's analytic IMRPhenomD t(f), 3 sources | < 1e-8 relative, after the 1.6e-8 difference in the solar-mass time constant; same time origin as lisabeta's LAL-compatible mode (`use_buggy_LAL_tpeak`) |
+| Noise PSDs A, E, T vs lisabeta SciRDv1 without the WD background | < 1e-10 |
+| Orbital frequency | identical (sidereal year) |
+
+Known, deliberate differences: lisabeta evaluates the orbit at the barycentric time t_f, gwresponse at t_f + k·R/c (3e-3 relative change in the response); lisabeta's default t = 0 is the amplitude peak, Jim's is LAL's (up to ~30 M apart). Sky-frame and ψ conventions are mapped by `equatorial_to_ecliptic(..., gps_time)` and `ecliptic_polarization`.
+
+This covers the intent of R1 (response maths), W2 (t(f)) and N1 against a second code. R1 against BBHx is still useful as a third, independent implementation.
 
 ## Noise
 

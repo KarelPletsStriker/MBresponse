@@ -29,7 +29,7 @@ from jimgw.core.single_event.likelihood import HeterodynedTransientLikelihoodFD
 from jimgw.core.single_event.waveform import RippleIMRPhenomD
 from jimgw.samplers.config import FlowMCConfig
 
-from gwresponse import get_LISA
+from gwresponse import check_waveform, get_LISA
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--quick", action="store_true", help="tiny sampler settings")
@@ -41,6 +41,7 @@ args = parser.parse_args()
 
 f_min, f_max = 3e-4, 0.05
 waveform = RippleIMRPhenomD(f_ref=f_min)
+check_waveform(waveform)  # a bare Jim likelihood cannot check this for LISA
 
 # ----------------------------------------------------------------------
 # Detectors, noise and injection

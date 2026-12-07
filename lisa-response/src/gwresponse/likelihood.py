@@ -36,10 +36,12 @@ class MultibandLikelihood(LikelihoodBase):
 
     Raises:
         ValueError: If no likelihood is given, if their trigger times differ or detector
-            names repeat, if a barycentre-referenced LISA channel is combined with
-            ground-based detectors, or if any of several likelihoods marginalizes over
-            a parameter: a marginalization done separately in each band would treat
-            the shared parameter as independent.
+            names repeat, if LISA channels mix time references or a
+            barycentre-referenced LISA channel is combined with ground-based
+            detectors, or if any likelihood marginalizes over a parameter: a
+            marginalization done separately in each band would treat the shared
+            parameter as independent, and Jim's own checks of marginalized parameters
+            do not see inside a MultibandLikelihood.
         TypeError: If a likelihood containing a space-based detector does not use
             the IMRPhenomD waveform.
 
@@ -68,10 +70,12 @@ class MultibandLikelihood(LikelihoodBase):
                 )
                 if getattr(likelihood, flag, False)
             ]
-            if marginalized and len(likelihoods) > 1:
+            if marginalized:
                 raise ValueError(
                     f"Parameters {marginalized} are marginalized in one band. They are "
-                    "shared by all bands, so sample them instead."
+                    "shared by all bands, so sample them instead. (Jim cannot see "
+                    "marginalizations inside a MultibandLikelihood, so they are refused "
+                    "even for a single band: use the Jim likelihood directly.)"
                 )
             if any(isinstance(d, SpaceBased) for d in likelihood.detectors):
                 check_waveform(likelihood.waveform)
@@ -82,14 +86,17 @@ class MultibandLikelihood(LikelihoodBase):
                 f"All likelihoods must use data with the same trigger time, got {sorted(trigger_times)}."
             )
         detectors = [d for likelihood in likelihoods for d in likelihood.detectors]
-        ssb_referenced = [
-            d.name for d in detectors if isinstance(d, SpaceBased) and d.time_reference != "geocenter"
-        ]
-        if ssb_referenced and not all(isinstance(d, SpaceBased) for d in detectors):
+        references = {d.time_reference for d in detectors if isinstance(d, SpaceBased)}
+        if len(references) > 1:
             raise ValueError(
-                f"Detectors {ssb_referenced} reference t_c to the barycentre, while Jim's "
-                "ground-based detectors reference it to the geocentre. Use "
-                'time_reference="geocenter" so that t_c means the same in every band.'
+                f"Space-based detectors mix time references {sorted(references)}, so t_c "
+                "would mean different things for different channels."
+            )
+        if "ssb" in references and not all(isinstance(d, SpaceBased) for d in detectors):
+            raise ValueError(
+                "LISA references t_c to the barycentre, while Jim's ground-based detectors "
+                'reference it to the geocentre. Use time_reference="geocenter" so that t_c '
+                "means the same in every band."
             )
         names = [d.name for d in detectors]
         if len(set(names)) != len(names):

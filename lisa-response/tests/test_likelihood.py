@@ -68,6 +68,11 @@ def test_multiband_likelihood_validation(waveform):
             TransientLikelihoodFD(lisa_ifos, waveform),
             TransientLikelihoodFD(make_ground(waveform, trigger_time=GPS + 1), waveform),
         ])
+    with pytest.raises(ValueError, match="marginalized"):
+        MultibandLikelihood([TransientLikelihoodFD(lisa_ifos, waveform, phase_marginalization=True)])
+    with pytest.raises(ValueError, match="mix time references"):
+        mixed = make_lisa(waveform, channels="A") + make_lisa(waveform, channels="E", time_reference="ssb")
+        MultibandLikelihood([TransientLikelihoodFD(mixed, waveform)])
     with pytest.raises(ValueError, match="geocenter"):
         MultibandLikelihood([
             TransientLikelihoodFD(make_lisa(waveform, time_reference="ssb"), waveform),

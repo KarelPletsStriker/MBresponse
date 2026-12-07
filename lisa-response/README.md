@@ -62,7 +62,7 @@ likelihood = MultibandLikelihood([
 
 All bands see one set of source parameters. [`examples/joint_lisa_ground.py`](examples/joint_lisa_ground.py) analyses a multiband binary (𝓜 = 150 M☉ at 300 Mpc): LISA observes it ~6 weeks before merger with SNR ≈ 21, and HLV observe the merger with SNR ≈ 380.
 
-`MultibandLikelihood` refuses per-band marginalization over `t_c`, `phase_c` or `d_L`. Those parameters are shared, and marginalizing them separately in each band would treat them as independent. It also requires one trigger time across bands, and IMRPhenomD for any band containing LISA.
+`MultibandLikelihood` refuses marginalization over `t_c`, `phase_c` or `d_L`. Those parameters are shared, and marginalizing them separately in each band would treat them as independent; Jim's own checks of marginalized parameters also cannot see inside a `MultibandLikelihood`, so it refuses them even for a single band. It also requires one trigger time across bands, one `time_reference` across LISA channels (`"geocenter"` when ground-based detectors are present), and IMRPhenomD for any band containing LISA. Jim's `MultibandedTransientLikelihoodFD` assumes delays no larger than the Earth's radius and should not be used with LISA.
 
 ## Conventions
 
@@ -70,12 +70,13 @@ These conventions are what make LISA and ground-based detectors consistent in on
 
 | Quantity | Convention |
 |---|---|
-| Sky position | Jim's equatorial `ra`, `dec`. Jim's ground-based detectors use Greenwich *mean* sidereal time, so their `ra`, `dec` are referred to the mean equator and equinox at the trigger time, not J2000 (0.34° apart in 2024). `SpaceBased` uses the same convention: it undoes the IAU 2006 precession at the trigger time, then rotates to the J2000 ecliptic. `ecliptic_to_equatorial` / `equatorial_to_ecliptic` convert J2000 coordinates. |
+| Sky position | Jim's equatorial `ra`, `dec`. Jim's ground-based detectors use Greenwich *mean* sidereal time, so their `ra`, `dec` are referred to the mean equator and equinox at the trigger time, not J2000 (0.34° apart in 2024). `SpaceBased` uses the same convention: it undoes the IAU 2006 precession at the trigger time, then rotates to the J2000 ecliptic. Posterior `ra`, `dec` are therefore of date, also for LISA-only runs. `equatorial_to_ecliptic(ra, dec, gps_time)` / `ecliptic_to_equatorial(lambd, beta, gps_time)` convert between them and the J2000 ecliptic (λ, β) of LDC, lisabeta and BBHx; without `gps_time` they treat `ra`, `dec` as ICRS. |
 | Polarization `psi` | Jim's own `Polarization` tensors, rotated to the ecliptic frame, so `psi` means the same as for H1/L1/V1. |
-| Time `t_c` | Default `time_reference="geocenter"`: arrival time of the peak **at the geocentre** relative to the data's trigger time, exactly as in Jim. The Roemer delay to the barycentre uses astropy's built-in Earth ephemeris. `time_reference="ssb"` references `t_c` to the barycentre instead. |
+| Time `t_c` | Default `time_reference="geocenter"`: arrival time **at the geocentre** relative to the data's trigger time, exactly as in Jim. The time origin is ripple's IMRPhenomD convention, which is LAL's: it is not the amplitude peak, but up to ~30 M away from it (lisabeta's default; its `use_buggy_LAL_tpeak` option reproduces LAL's). Shift `t_c` accordingly when comparing with lisabeta or LDC results. The Roemer delay to the barycentre uses astropy's built-in Earth ephemeris. `time_reference="ssb"` references `t_c` to the barycentre instead. |
 | Fourier convention | Jim's, `exp(-2iπft)`. |
 | TDI output | Fractional frequency. Michelson X, Y, Z → A = (Z−X)/√2, E = (X−2Y+Z)/√6, T = (X+Y+Z)/√3. The analytic PSDs in `gwresponse.noise` use the same normalization. |
-| Orbits | Rigid equal-arm triangle on first-order-in-eccentricity heliocentric orbits (arXiv:2003.00357 eqs. 35–36). Orientation set by `orbit_kappa`, `orbit_lambda`, `orbit_t0`, or by `get_LISA(trigger_time=...)`, which puts LISA 20° behind the Earth. |
+| Polarization for LDC / lisabeta / BBHx | Those codes measure ψ from ecliptic north. `ecliptic_polarization(ra, dec, psi, gps_time)` converts Jim's `psi` to their convention. |
+| Orbits | Rigid equal-arm triangle on first-order-in-eccentricity heliocentric orbits (arXiv:2003.00357 eqs. 35–36), with the sidereal-year period, as in lisabeta. Orientation set by `orbit_kappa`, `orbit_lambda`, `orbit_t0`, or by `get_LISA(trigger_time=...)`, which puts LISA 20° behind the Earth. |
 
 ## Package layout
 
@@ -95,19 +96,22 @@ These conventions are what make LISA and ground-based detectors consistent in on
 - `time_to_merger` equals −(1/2π) dφ/df of ripple's IMRPhenomD phase to machine precision, on uniform and non-uniform grids.
 - The A/E/T noise PSDs equal the combinations of the Michelson auto- and cross-spectra.
 - The sky- and polarization-averaged sensitivity of the response plus noise reproduces Robson et al. (2019) eq. 13 (a factor of 2 for one channel against their two-channel curve) to within 1% for 0.1–5 mHz. Above that, Robson's fit of the averaged response is itself approximate (7% off at 10 mHz).
-- The Roemer delay matches astropy's barycentric light travel time (< 0.1 ms for |t_c| ≤ 1 day), and the sky frame matches astropy's mean-equinox-of-date to J2000 ecliptic transformation.
+- The Roemer delay matches astropy's barycentric light travel time (< 1 ms for |t_c| ≤ 1 day), and the sky frame matches astropy's mean-equinox-of-date to J2000 ecliptic transformation.
 - In the long-wavelength limit, the X channel equals Jim's ground-based antenna-pattern formula for an interferometer with LISA's arms. This ties the LISA response and Jim's detectors to one polarization and sign convention.
 - Geocentric and barycentric time references give identical responses after the Roemer delay.
 - A zero-noise injection gives log L = SNR²/2 with zero gradient at the truth. The heterodyned likelihood matches the full one. `MultibandLikelihood` adds its bands and rejects invalid set-ups.
 - Jim + flowMC run end-to-end on a joint LISA + LIGO likelihood.
-- With `pip install -e ".[reference]"`: the TDI noise PSDs equal lisatools' SciRD `scirdv1` model to 1e-8.
+- With `pip install -e ".[reference]"`, against the reference implementations:
+  - **lisabeta** (the C implementation of arXiv:2003.00357), driven with the same orbit, sky direction and evaluation times: the A, E and T transfer functions for both polarizations agree to 1e-11 (machine precision in practice) over 1e-4–5e-2 Hz and random sky positions, including the mapping of Jim's ψ. t(f) agrees with lisabeta's analytic IMRPhenomD t(f) to 1e-8 relative, and the noise PSDs agree to 1e-10.
+  - **lisatools**: the TDI noise PSDs equal its SciRD `scirdv1` model to 1e-8.
 
-[`VALIDATION.md`](VALIDATION.md) lists the planned cross-checks against BBHx, lisaorbits, LDC's lisagwresponse/pytdi, LAL and astropy.
+[`VALIDATION.md`](VALIDATION.md) lists the remaining cross-checks against BBHx, lisaorbits, LDC's lisagwresponse/pytdi, LAL and astropy.
 
 ## Approximations and limitations
 
-- IMRPhenomD (2,2) only. Other models need their own time–frequency map in `gwresponse.waveform`. `inject_signal` and `MultibandLikelihood` reject other waveforms. A bare Jim `TransientLikelihoodFD` cannot: the detector never sees the waveform, so wrap a LISA-only likelihood in `MultibandLikelihood([...])` to get the check.
-- The geocentre-to-barycentre delay is expanded to second order in `t_c` about the trigger time: 0.02 ms error at |t_c| = 1 day, 10 ms at 1 week. Keep the trigger time within a day of the merger.
+- IMRPhenomD (2,2) only. Other models need their own time–frequency map in `gwresponse.waveform`. `inject_signal` and `MultibandLikelihood` reject other waveforms. A bare Jim `TransientLikelihoodFD` cannot, because the detector never sees the waveform: call `check_waveform(waveform)` yourself, as `examples/lisa_injection.py` does.
+- The geocentre-to-barycentre delay is expanded to second order in `t_c` about the trigger time: ~0.5 ms error at |t_c| = 1 day, ~0.15 s at 1 week. Keep the trigger time within a day of the merger.
+- The orbit is evaluated when the wave reaches LISA, t_f + k·R/c. lisabeta evaluates it at the barycentric time t_f, a leading-order approximation that changes the response by ~3e-3 relative.
 - `get_LISA()` without `trigger_time` places LISA at an arbitrary orbital phase and warns.
 - First-generation TDI, equal and constant arms, no light-travel time along the orbit within a link, no galactic confusion noise. Keep `f_max` below c/(2L) ≈ 0.06 Hz, the first zero of the TDI response and noise.
 - Jim's time marginalization treats `t_c` as a pure phase shift. For LISA this neglects the change in orbital position over the `t_c` range, so prefer sampling `t_c`.

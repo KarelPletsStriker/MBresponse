@@ -45,27 +45,63 @@ EQUATORIAL_TO_ECLIPTIC = jnp.array(
 
 
 def equatorial_to_ecliptic(
-    ra: FloatLike, dec: FloatLike
+    ra: FloatLike, dec: FloatLike, gps_time: float | None = None
 ) -> tuple[FloatLike, FloatLike]:
-    """Convert equatorial ``(ra, dec)`` to ecliptic longitude and latitude, in rad."""
-    beta = jnp.arcsin(jnp.sin(dec) * _COS_EPS - jnp.cos(dec) * _SIN_EPS * jnp.sin(ra))
-    lambd = jnp.arctan2(
-        jnp.sin(ra) * _COS_EPS + jnp.tan(dec) * _SIN_EPS, jnp.cos(ra)
-    )
-    return jnp.mod(lambd, 2 * jnp.pi), beta
+    """Convert equatorial ``(ra, dec)`` to J2000 ecliptic longitude and latitude, in rad.
+
+    Args:
+        ra: Right ascension, in rad.
+        dec: Declination, in rad.
+        gps_time: If given, ``ra`` and ``dec`` are Jim's sky angles at this trigger
+            time (mean equator and equinox of date), as used by
+            :class:`~gwresponse.detector.SpaceBased`. If ``None``, they are ICRS (J2000).
+    """
+    n = source_direction(ra, dec, sky_rotation(gps_time))
+    return jnp.mod(jnp.arctan2(n[1], n[0]), 2 * jnp.pi), jnp.arcsin(jnp.clip(n[2], -1.0, 1.0))
 
 
 def ecliptic_to_equatorial(
-    lambd: FloatLike, beta: FloatLike
+    lambd: FloatLike, beta: FloatLike, gps_time: float | None = None
 ) -> tuple[FloatLike, FloatLike]:
-    """Convert ecliptic longitude and latitude to equatorial ``(ra, dec)``, in rad."""
-    dec = jnp.arcsin(
-        jnp.sin(beta) * _COS_EPS + jnp.cos(beta) * _SIN_EPS * jnp.sin(lambd)
+    """Convert J2000 ecliptic longitude and latitude to equatorial ``(ra, dec)``, in rad.
+
+    Args:
+        lambd: Ecliptic longitude, in rad.
+        beta: Ecliptic latitude, in rad.
+        gps_time: If given, return Jim's sky angles at this trigger time (mean equator
+            and equinox of date), the parameters :class:`~gwresponse.detector.SpaceBased`
+            expects. If ``None``, return ICRS (J2000) coordinates.
+    """
+    n_ecl = jnp.array(
+        [jnp.cos(beta) * jnp.cos(lambd), jnp.cos(beta) * jnp.sin(lambd), jnp.sin(beta)]
     )
-    ra = jnp.arctan2(
-        jnp.sin(lambd) * _COS_EPS - jnp.tan(beta) * _SIN_EPS, jnp.cos(lambd)
-    )
-    return jnp.mod(ra, 2 * jnp.pi), dec
+    n = sky_rotation(gps_time).T @ n_ecl
+    return jnp.mod(jnp.arctan2(n[1], n[0]), 2 * jnp.pi), jnp.arcsin(jnp.clip(n[2], -1.0, 1.0))
+
+
+def ecliptic_polarization(
+    ra: FloatLike, dec: FloatLike, psi: FloatLike, gps_time: float | None = None
+) -> FloatLike:
+    """Polarization angle in the SSB ecliptic convention of LDC, lisabeta and BBHx.
+
+    Those codes build the polarization basis from ecliptic north, u = (sin l, -cos l, 0)
+    and v = (-sin b cos l, -sin b sin l, cos b) (arXiv:2003.00357), while Jim's ``psi``
+    is measured from equatorial north. The two differ by a sky-dependent angle.
+
+    Args:
+        ra, dec, psi: Jim's sky position and polarization angle, in rad.
+        gps_time: Trigger time, see :func:`equatorial_to_ecliptic`.
+
+    Returns:
+        The ecliptic polarization angle, in [0, pi).
+    """
+    rotation = sky_rotation(gps_time)
+    lambd, beta = equatorial_to_ecliptic(ra, dec, gps_time)
+    u = jnp.array([jnp.sin(lambd), -jnp.cos(lambd), 0.0])
+    v = jnp.array([-jnp.sin(beta) * jnp.cos(lambd), -jnp.sin(beta) * jnp.sin(lambd), jnp.cos(beta)])
+    e_plus = polarization_tensors(ra, dec, psi, "p", rotation)["p"]
+    two_psi = jnp.arctan2(2 * u @ e_plus @ v, u @ e_plus @ u - v @ e_plus @ v)
+    return jnp.mod(two_psi / 2, jnp.pi)
 
 
 @lru_cache(maxsize=64)

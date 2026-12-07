@@ -17,7 +17,7 @@ from jaxtyping import Array, Float
 
 from jimgw.typing import FloatLike
 
-from .constants import AU, LISA_TRAILING_ANGLE, YEAR
+from .constants import AU, LISA_TRAILING_ANGLE, SIDEREAL_YEAR
 from .sky import EQUATORIAL_TO_ECLIPTIC
 
 #: Link indices (receiver, sender). ``y_rs`` is measured on spacecraft ``r`` for
@@ -37,7 +37,8 @@ def spacecraft_positions(
     Args:
         t: Times at which to evaluate the orbits, in s.
         arm_length: Arm length of the constellation, in m.
-        kappa: Phase of the guiding centre at ``t0``, alpha(t) = 2 pi (t - t0) / yr + kappa.
+        kappa: Phase of the guiding centre at ``t0``, alpha(t) = 2 pi (t - t0) / yr + kappa,
+            with yr the sidereal year.
         lambd: Orientation of the constellation, beta_n = 2 pi (n - 1) / 3 + lambd.
         t0: Reference time of the orbit, in s.
 
@@ -45,7 +46,7 @@ def spacecraft_positions(
         The spacecraft positions, of shape (3, N, 3) (one row per spacecraft), and the
         guiding-centre position, of shape (N, 3), in m.
     """
-    alpha = (2 * jnp.pi / YEAR * (t - t0) + kappa)[jnp.newaxis, :]  # (1, N)
+    alpha = (2 * jnp.pi / SIDEREAL_YEAR * (t - t0) + kappa)[jnp.newaxis, :]  # (1, N)
     s, c = jnp.sin(alpha), jnp.cos(alpha)
     beta = (2 * jnp.pi / 3 * jnp.arange(3) + lambd)[:, jnp.newaxis]  # (3, 1)
 

@@ -15,13 +15,14 @@ from .detector import SpaceBased, get_LISA  # noqa: E402
 from .likelihood import MultibandLikelihood  # noqa: E402
 from .noise import sky_averaged_sensitivity, tdi_noise_psd  # noqa: E402
 from .orbits import lisa_orbit_trailing_earth, spacecraft_positions  # noqa: E402
-from .sky import ecliptic_to_equatorial, equatorial_to_ecliptic  # noqa: E402
+from .sky import ecliptic_polarization, ecliptic_to_equatorial, equatorial_to_ecliptic  # noqa: E402
 from .waveform import check_waveform, time_to_merger  # noqa: E402
 
 __all__ = [
     "MultibandLikelihood",
     "SpaceBased",
     "check_waveform",
+    "ecliptic_polarization",
     "ecliptic_to_equatorial",
     "equatorial_to_ecliptic",
     "get_LISA",

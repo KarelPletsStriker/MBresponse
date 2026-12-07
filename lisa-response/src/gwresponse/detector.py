@@ -161,7 +161,8 @@ class SpaceBased(Detector):
         if self.time_reference == "ssb":
             return 0.0
         # A plane wave reaches x at t_SSB + k.x / c. The geocentre is expanded to
-        # second order about the trigger time (error < 1 ms for |t_c| < 1 day).
+        # second order about the trigger time (error < 1 ms for |t_c| <= 1 day,
+        # ~0.15 s at 1 week).
         position, velocity, acceleration = earth_position_velocity(
             self.data.trigger_time, acceleration=True
         )
@@ -409,16 +410,28 @@ def get_LISA(
             carries little signal below ~10 mHz and is often left out.
         trigger_time: If given, place the constellation 20 degrees behind the Earth at
             this GPS time (see :func:`gwresponse.orbits.lisa_orbit_trailing_earth`),
-            unless ``orbit_kappa`` is passed explicitly.
+            unless ``orbit_kappa`` and ``orbit_t0`` are both passed explicitly.
         **kwargs: Passed to :class:`SpaceBased`, e.g. ``arm_length`` or ``time_reference``.
+
+    Raises:
+        ValueError: If only one of ``orbit_kappa`` and ``orbit_t0`` is given: the
+            orbital phase ``orbit_kappa`` only has a meaning at its reference time.
     """
-    if trigger_time is not None and "orbit_kappa" not in kwargs:
-        kwargs = {**lisa_orbit_trailing_earth(trigger_time), **kwargs}
-    elif trigger_time is None and "orbit_kappa" not in kwargs:
-        warnings.warn(
-            "get_LISA() without trigger_time uses orbit_kappa=0 at GPS orbit_t0, which "
-            "does not put LISA behind the Earth at the time of the signal. Pass "
-            "trigger_time, or orbit_kappa and orbit_t0.",
-            stacklevel=2,
+    given = [name for name in ("orbit_kappa", "orbit_t0") if name in kwargs]
+    if len(given) == 1:
+        raise ValueError(
+            f"get_LISA() got {given[0]} without "
+            f"{'orbit_t0' if given[0] == 'orbit_kappa' else 'orbit_kappa'}: pass both, "
+            "or neither and a trigger_time to put LISA 20 degrees behind the Earth."
         )
+    if not given:
+        if trigger_time is not None:
+            kwargs = {**kwargs, **lisa_orbit_trailing_earth(trigger_time)}
+        else:
+            warnings.warn(
+                "get_LISA() without trigger_time uses orbit_kappa=0 at GPS orbit_t0=0, "
+                "which does not put LISA behind the Earth at the time of the signal. "
+                "Pass trigger_time, or orbit_kappa and orbit_t0.",
+                stacklevel=2,
+            )
     return [SpaceBased(f"LISA_{channel}", channel=channel, **kwargs) for channel in channels]
