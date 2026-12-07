@@ -64,6 +64,39 @@ All bands see one set of source parameters. [`examples/joint_lisa_ground.py`](ex
 
 `MultibandLikelihood` refuses marginalization over `t_c`, `phase_c` or `d_L`. Those parameters are shared, and marginalizing them separately in each band would treat them as independent; Jim's own checks of marginalized parameters also cannot see inside a `MultibandLikelihood`, so it refuses them even for a single band. It also requires one trigger time across bands, one `time_reference` across LISA channels (`"geocenter"` when ground-based detectors are present), and IMRPhenomD for any band containing LISA. Jim's `MultibandedTransientLikelihoodFD` assumes delays no larger than the Earth's radius and should not be used with LISA.
 
+## Compatibility with Jim
+
+Each detector-dependent Jim feature below was run against the LISA detectors (`SpaceBased`). Accuracies are from a noise-free and a noisy injection of an SNR ≈ 1000 massive black hole binary, against the full `TransientLikelihoodFD`.
+
+| Jim feature | Status with LISA | Notes |
+|---|---|---|
+| **Likelihoods** | | |
+| `TransientLikelihoodFD` | ✅ Exact | log L = SNR²/2 at a noise-free injection. |
+| `HeterodynedTransientLikelihoodFD` | ✅ Recommended | Within 2e-7 of the full log L at the injection, 1e-3 away from it; ~100× faster. |
+| `MultibandedTransientLikelihoodFD` | ⚠️ Approximate, not validated | Its padding assumes delays up to the Earth's radius (21 ms); LISA's are up to ±500 s, so pass `time_offset` explicitly with ≥ 600 s added. Measured offset from the full log L: −2.05 ± 0.08, nearly constant. Prefer the heterodyned likelihood. |
+| `ZeroLikelihood` | ✅ | Detector-independent. |
+| **Marginalization** | | |
+| `phase_marginalization` | ✅ Exact | The phase is a common factor of the response. |
+| `distance_marginalization` | ✅ Exact | The response does not depend on distance. |
+| `time_marginalization` | ⚠️ Only for \|t_c\| ≲ a few hundred s | Jim evaluates the response once at `t_c = 0` and treats `t_c` as a pure phase shift, ignoring the constellation's motion. Phase error: 1e-3 rad at \|t_c\| = 100 s, 0.04 rad at 1 h, 0.9 rad at 1 day. Prefer sampling `t_c`. |
+| Any marginalization inside `MultibandLikelihood` | ❌ Refused by design | `t_c`, `phase_c` and `d_L` are shared by all bands, and Jim cannot see a marginalization inside a combined likelihood. |
+| **Detector methods** | | |
+| `fd_response`, data and PSD handling, `set_zero_noise`, `simulate_and_set_noise`, `inject_signal`, whitening | ✅ | `inject_signal` also checks the waveform. |
+| `td_response` | ❌ Not implemented | The response exists only in the frequency domain; Jim's likelihoods do not need it. |
+| `antenna_pattern`, `delay_from_geocenter`, `vertex`, `tensor`, `arms` | ❌ Not defined | They describe a fixed interferometer on the rotating Earth without arm delays. LISA's response depends on frequency and time, so no single antenna pattern or position exists. |
+| **Transforms and helpers** | | |
+| `get_default_likelihood_transforms`, `get_default_periodic`, priors | ✅ | |
+| `get_default_sample_transforms` | ⚠️ Only with `detector_frame_time=False, detector_frame_sky=False` | Its defaults build the transforms below. |
+| `SkyFrameToDetectorFrameSkyPositionTransform` | ❌ Needs `vertex` | In a joint analysis, build these from the ground-based detectors only (as `examples/joint_lisa_ground.py` does): all bands share the parameters. A LISA-only run samples `ra`, `dec`, `t_c`, `d_L` directly. |
+| `GeocentricArrivalTimeToDetectorArrivalTimeTransform` | ❌ Needs `delay_from_geocenter` | As above. |
+| `GeocentricArrivalPhaseToDetectorArrivalPhaseTransform` | ❌ Needs `antenna_pattern` | As above. |
+| `DistanceToSNRWeightedDistanceTransform` | ❌ Needs `antenna_pattern` | As above. |
+| **Waveforms** | | |
+| `RippleIMRPhenomD` | ✅ | The only supported model. |
+| Any other waveform | ❌ | Needs its own time–frequency map in `gwresponse.waveform`. A bare Jim likelihood cannot detect the wrong model, so call `check_waveform(waveform)` yourself. |
+| **Samplers** | | |
+| flowMC via `Jim` | ✅ | Tested end to end on a joint LISA + LIGO likelihood. Batch chains (`chain_batch_size`) to bound memory. |
+
 ## Conventions
 
 These conventions are what make LISA and ground-based detectors consistent in one analysis.
